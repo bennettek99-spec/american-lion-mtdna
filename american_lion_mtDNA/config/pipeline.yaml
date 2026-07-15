@@ -1,0 +1,59 @@
+# Copy this file and set ncbi.email before production retrieval. NCBI requires
+# an identifying email address for E-utilities use.
+project:
+  name: american_lion_mtdna
+  reference_taxon: Panthera leo atrox
+  ncbi:
+    email: ""
+    api_key_env: NCBI_API_KEY
+    database: nuccore
+    retmax: 1000
+    query_suffix: "[Organism] AND (mitochondrion[Title] OR mitochondrial[Title] OR mitochondrion[Filter])"
+  loci:
+    HVR1: ["D-loop", "control region", "hypervariable region", "HVR1"]
+    ATP8: ["ATP8", "ATP synthase F0 subunit 8"]
+  analyses:
+    bootstrap_replicates: 1000
+    random_seed: 20260714
+    threads: 1
+    min_informative_sites: 4
+    min_pairwise_overlap: 1000
+    min_mantel_samples: 5
+    confidence_threshold: 0.60
+comparison_taxa:
+  - label: american_lion
+    organism: Panthera leo atrox
+    max_records: 100
+  - label: cave_lion
+    organism: Panthera spelaea
+    max_records: 2
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND (complete genome[Title] OR partial genome[Title])"
+  - label: african_lion
+    organism: Panthera leo
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+  - label: asiatic_lion
+    organism: Panthera leo persica
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+  - label: leopard
+    organism: Panthera pardus
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+  - label: jaguar
+    organism: Panthera onca
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+  - label: tiger
+    organism: Panthera tigris
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+  - label: snow_leopard
+    organism: Panthera uncia
+    max_records: 1
+    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+external_tools:
+  mafft: tools/mafft-win/mafft.bat
+  iqtree: tools/iqtree-2.4.0-Windows/bin/iqtree2.exe
+  beast: beast
+  raxml: raxml-ng

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animal-aadr-american-lion-mtdna"
+version = "0.2.0"
+description = "Reproducible analysis module for published Panthera atrox mtDNA"
+requires-python = ">=3.10"
+dependencies = ["biopython>=1.83", "pandas>=2.0", "numpy>=1.26", "PyYAML>=6.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["animal_aadr*"]

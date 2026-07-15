@@ -1,0 +1,2 @@
+accession,specimen_id,locality,latitude,longitude,radiocarbon_age_yr_bp,publication,notes
+# Fill only fields supported by a cited source. Overrides are merged by accession.
