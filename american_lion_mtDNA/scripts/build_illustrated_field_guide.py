@@ -10,6 +10,7 @@ import csv
 import json
 from html import escape
 from pathlib import Path
+import sys
 from typing import Any
 
 from reportlab.lib import colors
@@ -29,6 +30,29 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT.parent
 OUT = WORKSPACE / "output" / "pdf" / "american_lion_illustrated_field_guide.pdf"
 ASSETS = ROOT / "assets" / "illustrated_report"
+sys.path.insert(0, str(ROOT))
+from animal_aadr.facts import collect_facts  # noqa: E402
+
+# Every molecular number in this guide comes from the latest pipeline run.
+F = collect_facts(ROOT)
+
+
+QC_PARTS = ", ".join(f"{count} {key.replace('_', ' ')}" for key, count in sorted(F["qc_counts"].items()))
+
+
+def pct(value, digits: int = 2) -> str:
+    return "n/a" if value is None else f"{value * 100:.{digits}f}%"
+
+
+def n(value) -> str:
+    return f"{value:,}" if isinstance(value, int) else str(value)
+
+
+def clade_text(group: str) -> str:
+    info = F.get("clades", {}).get(group) or {}
+    if info.get("monophyletic") and str(info.get("support", "")).isdigit():
+        return f"{info['support']}% UFBoot"
+    return "monophyletic" if info.get("monophyletic") else "not monophyletic"
 
 INK = HexColor("#17252a")
 FOREST = HexColor("#23564e")
@@ -125,12 +149,13 @@ def range_map() -> Drawing:
     # Contextual distribution envelope, intentionally schematic rather than a range reconstruction.
     draw.add(Rect(105, 55, 280, 115, fillColor=HexColor("#e4ceb7"), fillOpacity=.45, strokeColor=OCHRE, strokeWidth=.7))
     draw.add(String(117, 154, "documented continental fossil span", fontName="Helvetica-Oblique", fontSize=7, fillColor=OCHRE))
-    sites = [(44.97, -108.19, 6, "Natural Trap Cave"), (53.64, -113.28, 4, "Consolidated Pit 48"), (63.99, -140.78, 1, "Sixtymile")]
+    sites = [(float(row["latitude"]), float(row["longitude"]), row["n"], row["locality"].split(":", 1)[-1].split(",")[0].strip())
+             for row in F["american_lion_localities"]]
     for lat, lon, n, name in sites:
         x = 52 + (lon + 150) / 55 * 380; y = 35 + (lat - 35) / 35 * 175
         draw.add(Circle(x, y, 3 + n * .65, fillColor=FOREST, strokeColor=colors.white, strokeWidth=.7))
         draw.add(String(x + 7, y - 2, f"{name} (n={n})", fontName="Helvetica", fontSize=6.3, fillColor=INK))
-    draw.add(String(15, 10, "Tan envelope: qualitative continental context (Canada to Chiapas reported by NPS); green points: this report's 11 georeferenced mitogenomes.", fontName="Helvetica-Oblique", fontSize=6.7, fillColor=MUTED))
+    draw.add(String(15, 10, f"Tan envelope: qualitative continental context (Canada to Chiapas reported by NPS); green points: this report's {F['american_lion_georeferenced']} georeferenced mitogenomes.", fontName="Helvetica-Oblique", fontSize=6.7, fillColor=MUTED))
     return draw
 
 
@@ -160,12 +185,12 @@ def tree_diagram() -> Drawing:
     draw.add(Line(x1, 148, x2, 148, strokeColor=INK, strokeWidth=.9)); draw.add(Line(x2, 121, x2, 175, strokeColor=INK, strokeWidth=.9))
     draw.add(Line(x1, 91, x2, 91, strokeColor=INK, strokeWidth=.9)); draw.add(Line(x2, 67, x2, 103, strokeColor=INK, strokeWidth=.9))
     draw.add(Line(x1, 58, x2, 58, strokeColor=INK, strokeWidth=.9)); draw.add(Line(x2, 31, x2, 67, strokeColor=INK, strokeWidth=.9))
-    labels = [(175, "American lion mitogenomes (11)", OCHRE), (157, "American lion mitogenomes", OCHRE), (139, "American lion mitogenomes", OCHRE), (121, "American lion mitogenomes", OCHRE), (103, "Cave lions (2)", VIOLET), (85, "African + Asiatic lions", FOREST), (67, "Leopard / jaguar", FOREST), (49, "Tiger", FOREST), (31, "Snow leopard", FOREST)]
+    labels = [(175, f"American lion mitogenomes ({F['american_lion_mitogenomes']})", OCHRE), (157, "American lion mitogenomes", OCHRE), (139, "American lion mitogenomes", OCHRE), (121, "American lion mitogenomes", OCHRE), (103, f"Cave lions ({F['cave_lion_mitogenomes']})", VIOLET), (85, "African + Asiatic lions", FOREST), (67, "Leopard / jaguar", FOREST), (49, "Tiger", FOREST), (31, "Snow leopard", FOREST)]
     for yy, label, color in labels:
         draw.add(Line(x2 if yy >= 121 or yy <= 67 else x2, yy, x3, yy, strokeColor=INK, strokeWidth=.75))
         draw.add(Circle(x3, yy, 2.4, fillColor=color, strokeColor=None))
         draw.add(String(x3 + 7, yy - 2.6, label, fontName="Helvetica", fontSize=7.1, fillColor=color))
-    draw.add(String(0, 9, "Based on the 19-record MAFFT/IQ-TREE run (TPM2u+F+G4; 1,000 UFBoot). Not a rooted species tree, and not evidence for appearance or behavior.", fontName="Helvetica-Oblique", fontSize=6.7, fillColor=MUTED))
+    draw.add(String(0, 9, f"Based on the {F['whole_mitogenomes']}-mitogenome MAFFT/IQ-TREE run ({F['best_model_bic']}; {n(F['ufboot_replicates'])} UFBoot). Schematic grouping, not a rooted species tree.", fontName="Helvetica-Oblique", fontSize=6.7, fillColor=MUTED))
     return draw
 
 
@@ -210,7 +235,7 @@ def build() -> None:
               Paragraph("<i>Panthera atrox</i> — ecology, anatomy, extinction, and a verified ancient mitochondrial-DNA reanalysis", STYLES["CoverSub"]),
               Spacer(1, .08*inch)]
     story += labelled_image("sergiodlarosa_reconstruction.jpg", "Scientific reconstruction, not a photograph: artist Sergiodlarosa based this 2008 rendering on skeletal structure and palaeontological texts. Soft tissues, color, and mane status remain unpreserved and uncertain. CC BY-SA 3.0.", w, 3.65*inch)
-    story += [card([("Late Pleistocene", "~126–10 ka"), ("Fossil span", "Canada–Mexico"), ("Whole mtDNA", "11 atrox"), ("Model", "TPM2u+F+G4")], w), Spacer(1, 9),
+    story += [card([("Late Pleistocene", "~126–10 ka"), ("Fossil span", "Canada–Mexico"), ("Whole mtDNA", f"{F['american_lion_mitogenomes']} atrox"), ("Model", F["best_model_bic"])], w), Spacer(1, 9),
               Paragraph("A field-guide-style synthesis built from current museum and literature sources, paired with the completed local public-accession mtDNA reanalysis. Evidence types are labelled throughout: fossil observation, geochemical/dental evidence, comparative inference, artwork, and mitochondrial result.", STYLES["Body"]), PageBreak()]
 
     # 2 — evidence/read-this-first
@@ -273,36 +298,54 @@ def build() -> None:
     metadata = csv_rows("data/metadata/ncbi_metadata.csv")
     story += [Paragraph("The reanalysis dataset", STYLES["H1"]),
               Paragraph("This report incorporates the completed reproducible pipeline run, rather than presenting a new fossil claim as a genetic finding. NCBI records were retrieved under the archive taxon label <i>Panthera leo atrox</i>, inspected, partitioned by locus, aligned, quality-audited, and analysed with public comparison mitogenomes.", STYLES["Body"]),
-              card([("Archive records", "26"), ("American-lion records", "18"), ("Whole mtDNA alignment", "19"), ("Atrox whole mtDNA", "11")], w), Spacer(1, 10),
-              table(["Data class", "American lion records", "Interpretation"], [["Whole / near-complete mitogenomes", "11", "Suitable for the 17,392-column comparative alignment"], ["HVR1 fragments", "4", "Analysed separately; all four haplotypes distinct"], ["ATP8 fragments", "3", "Analysed separately; identical over 143 aligned bases"], ["Comparison mtDNA", "8", "Cave lion and living Panthera contextual records"]], [1.8*inch, 1.3*inch, 3.15*inch]), Spacer(1, 10),
+              card([("Archive records", str(F["archive_records_total"])), ("American-lion records", str(F["american_lion_records_total"])), ("Whole mtDNA alignment", str(F["whole_mitogenomes"])), ("Atrox whole mtDNA", str(F["american_lion_mitogenomes"]))], w), Spacer(1, 10),
+              table(["Data class", "Records", "Interpretation"], [["American-lion mitogenomes", str(F["american_lion_mitogenomes"]), f"Suitable for the {n(F['alignment_sites'])}-column comparative alignment"],
+                                                                 ["HVR1 fragments", str(F["hvr1"]["n"]), f"Analysed separately; {F['hvr1']['haplotypes']} haplotypes"],
+                                                                 ["ATP8 fragments", str(F["atp8"]["n"]), "Analysed separately; " + ("identical over their aligned span" if F["atp8"]["haplotypes"] == 1 else f"{F['atp8']['haplotypes']} haplotypes")],
+                                                                 ["Cave-lion mitogenomes", str(F["cave_lion_mitogenomes"]), "Closest comparison lineage, incl. Beringian (Alaska/Yukon) cave lions"],
+                                                                 ["Living Panthera mitogenomes", str(F["other_panthera_mitogenomes"]), "RefSeq reference genomes"]], [1.8*inch, 1.0*inch, 3.45*inch]), Spacer(1, 10),
               Paragraph("Why separate loci?", STYLES["H2"]), Paragraph("Concatenating short legacy fragments with complete mitochondrial genomes would manufacture missing data and distort comparisons. The pipeline keeps each locus class auditable and reports its own diversity summary.", STYLES["CalloutGood"]), PageBreak()]
 
     # 12 molecular result
     story += [Paragraph("Mitochondrial diversity: the observed result", STYLES["H1"]),
-              Paragraph("Among the 11 whole or near-complete American-lion mitogenomes, all 11 are distinct haplotypes in the gapped alignment. Whole-mitogenome nucleotide diversity is 0.003514. The HVR1 subset has four sequences and four haplotypes (h = 1.0; pi = 0.018388); three 143-bp ATP8 fragments are identical over their aligned span.", STYLES["Body"]),
-              card([("Alignment length", "17,392 bp"), ("Variable columns", "3,763"), ("Atrox whole haplotypes", "11 / 11"), ("Whole mtDNA pi", "0.003514")], w), Spacer(1, 13),
-              table(["Variation summary", "Count"], [["SNP variable columns", "2,789"], ["Indel variable columns", "974"], ["Parsimony-informative sites", "1,463"], ["Singleton sites", "1,504"], ["Transition allele-pairs", "2,817"], ["Transversion allele-pairs", "358"]], [2.55*inch, 2.0*inch]), Spacer(1, 10),
+              Paragraph(f"Counting gaps and unread bases as differences, all {F['american_lion_haplotypes_exact']} American-lion mitogenomes look distinct. Restricting the comparison to the "
+                        f"{n(F['american_lion_complete_deletion_sites'])} sites every genome actually covers leaves {F['american_lion_haplotypes_complete_deletion']} haplotypes: some apparent "
+                        f"differences were only missing data. Whole-mitogenome nucleotide diversity is {F['american_lion_pi']:.6f}. The HVR1 subset has {F['hvr1']['n']} sequences and "
+                        f"{F['hvr1']['haplotypes']} haplotypes (h = {F['hvr1']['hd']:g}; pi = {F['hvr1']['pi']:g}).", STYLES["Body"]),
+              card([("Alignment length", f"{n(F['alignment_sites'])} bp"), ("Variable columns", n(F["variable_columns"])),
+                    ("Atrox haplotypes", f"{F['american_lion_haplotypes_complete_deletion']} / {F['american_lion_mitogenomes']}"), ("Whole mtDNA pi", f"{F['american_lion_pi']:.6f}")], w), Spacer(1, 13),
+              table(["Variation summary", "Count"], [["SNP variable columns", n(F["snp_columns"])], ["Indel variable columns", n(F["indel_columns"])], ["Parsimony-informative sites", n(F["parsimony_informative_sites"])],
+                                                    ["Singleton sites", n(F["singleton_sites"])], ["Transition allele-pairs", n(F["transition_pairs"])], ["Transversion allele-pairs", n(F["transversion_pairs"])],
+                                                    ["American vs cave lion (mean dxy)", pct(F["dxy_american_cave"])]], [2.55*inch, 2.0*inch]), Spacer(1, 10),
               Paragraph("These are alignment-column summaries, not a mutation-rate clock or a direct census of ancient population size. Because this is a single maternally inherited locus, it is best described as mitochondrial variation rather than overall genomic diversity.", STYLES["Callout"]), PageBreak()]
 
     # 13 phylogeny
     story += [Paragraph("Mitochondrial phylogeny", STYLES["H1"]),
-              Paragraph("MAFFT 7.526 alignment and IQ-TREE 2.4.0 inference completed successfully. ModelFinder selected TPM2u+F+G4 by BIC; the maximum-likelihood run used 1,000 ultrafast bootstrap replicates. The diagram summarizes the completed result without implying that a mitochondrial tree is a complete species tree.", STYLES["Body"]), tree_diagram(), Spacer(1, 10),
-              table(["Model / diagnostic", "Result"], [["Best BIC model", "TPM2u+F+G4"], ["UFBoot replicates", "1,000"], ["Tree length", "0.3035 substitutions / site"], ["Cave-lion grouping", "100% UFBoot in this alignment"], ["Flag", "PV930010.1 failed IQ-TREE composition chi-square test"]], [2.0*inch, 4.15*inch]), Spacer(1, 9),
+              Paragraph(f"MAFFT {F['mafft_version'].split(' ')[0]} alignment and IQ-TREE {F['iqtree_version']} inference: {F['alignment_status']} / {F['phylogeny_status']}. ModelFinder selected "
+                        f"{F['best_model_bic']} by BIC; the maximum-likelihood run used {n(F['ufboot_replicates'])} ultrafast bootstrap replicates. The diagram summarizes the result without implying that a mitochondrial tree is a complete species tree.", STYLES["Body"]), tree_diagram(), Spacer(1, 10),
+              table(["Model / diagnostic", "Result"], [["Best BIC model", F["best_model_bic"]], ["UFBoot replicates", n(F["ufboot_replicates"])], ["Tree length", f"{F['tree_length']} substitutions / site"],
+                                                       ["American-lion grouping", clade_text("american_lion")], ["Cave-lion grouping", clade_text("cave_lion")],
+                                                       ["Composition test", ("failed: " + ", ".join(F["composition_test_failures"])) if F["composition_test_failures"] else "no sequence failed"]], [2.0*inch, 4.15*inch]), Spacer(1, 9),
               Paragraph("A high bootstrap value is a repeatability measure under this model and alignment. It does not settle taxonomic naming, maternal introgression, nuclear ancestry, or the population history of the animal.", STYLES["Callout"]), PageBreak()]
 
     # 14 QC / boundary
     story += [Paragraph("Quality control, provenance, and limits", STYLES["H1"]),
-              Paragraph("The whole-mitogenome run completed with 34 warnings: 14 ambiguity warnings and 20 missing-metadata warnings. Two cave-lion records contain substantial ambiguous sequence (PV930010.1: 23.07%; PV930009.1: 14.95%). No exact duplicates or unsupported sequence alphabet characters were found in the whole-mitogenome matrix.", STYLES["Body"]), qc_drawing(), Spacer(1, 10),
+              Paragraph(f"The whole-mitogenome run recorded {F['qc_total']} findings ({QC_PARTS}). "
+                        f"The most ambiguous record is {F['most_ambiguous'][0]['accession']} ({pct(F['most_ambiguous'][0]['fraction'])} non-ACGT). "
+                        + (f"Specimen voucher {', '.join(F['shared_vouchers'])} is cited by two accessions whose sequences are identical at every shared site, so it is treated as a possible duplicate individual. " if F["shared_vouchers"] else "")
+                        + "No unsupported sequence alphabet characters were found.", STYLES["Body"]), qc_drawing(), Spacer(1, 10),
               Paragraph("The pipeline’s authentication audit is useful but limited. It checks archive provenance and consensus-sequence consistency; it cannot inspect terminal cytosine deamination, fragment length, library complexity, or contamination because raw sequencing reads are not part of these accession downloads.", STYLES["Callout"]),
               Paragraph("Withheld analyses", STYLES["H2"]), Paragraph("Calibrated Bayesian dating, Tajima’s D, FST, Mantel tests, and phenotype inference were intentionally not run. Each would require stronger dated metadata, population replication, or a different evidence base than is present here.", STYLES["Body"]), PageBreak()]
 
     # 15 localities and records
-    coords = csv_rows("results/geography/specimen_coordinates.csv")
+    coords = [row for row in csv_rows("results/geography/specimen_coordinates.csv") if row.get("taxon_group", "american_lion") == "american_lion"]
     groups: dict[str, int] = {}
     for row in coords:
         groups[row["locality"]] = groups.get(row["locality"], 0) + 1
     story += [Paragraph("Where the DNA specimens come from", STYLES["H1"]),
-              Paragraph("The 11 georeferenced American-lion whole mitogenomes in the public archive are not evenly scattered across the animal’s former range. Six are from Natural Trap Cave, Wyoming; four from Consolidated Pit 48 in the Edmonton area; and one from Sixtymile, Canada. This makes the sequence results real but geographically selective.", STYLES["Body"]), range_map(), Spacer(1, 10),
+              Paragraph(f"The {F['american_lion_georeferenced']} georeferenced American-lion whole mitogenomes in the public archive are not evenly scattered across the animal’s former range: "
+                        + "; ".join(f"{row['n']} from {row['locality'].split(':', 1)[-1].strip()}" for row in F["american_lion_localities"])
+                        + ". This makes the sequence results real but geographically selective.", STYLES["Body"]), range_map(), Spacer(1, 10),
               table(["Archive locality", "Whole mitogenomes", "Why it matters"], [[name, str(n), "Local clustering limits continent-wide population inference"] for name, n in groups.items()], [2.35*inch, 1.25*inch, 2.55*inch]), Spacer(1, 12),
               Paragraph("Reproducibility", STYLES["H2"]), Paragraph("The pipeline configuration, source accession metadata, downloaded FASTA files, matrices, alignment outputs, IQ-TREE report, Newick tree, QC files, and run manifest remain in the project. Re-run with <font name='Courier'>python run_pipeline.py --mode acquire</font> from the workspace root.", STYLES["CalloutGood"]), PageBreak()]
 

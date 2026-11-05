@@ -2,16 +2,20 @@
 
 ```mermaid
 flowchart LR
-    A[NCBI GenBank E-utilities] --> B[raw FASTA + accession metadata]
-    B --> C[QC and audit flags]
-    B --> D[Curated homologous loci]
-    D --> E[FASTA PHYLIP NEXUS]
-    E --> F[Variants diversity haplotypes]
-    E --> G[MAFFT IQ-TREE BEAST optional]
-    C --> H[Confidence audit]
-    F --> I[Figures and reports]
-    G --> I
-    H --> I
+    A[NCBI GenBank E-utilities<br/>pinned + queried accessions] --> B[raw XML, FASTA,<br/>source-feature metadata]
+    O[cited specimen overrides] --> B
+    B --> C[QC: ambiguity, vouchers,<br/>metadata, duplicates]
+    B --> D[whole mitogenomes + separate HVR1/ATP8 loci]
+    D --> E[MAFFT alignment<br/>FASTA PHYLIP NEXUS]
+    E --> F[variants, diversity<br/>pairwise + complete deletion]
+    E --> G[group divergence, haplotype network,<br/>sliding windows]
+    E --> T[IQ-TREE ModelFinder + UFBoot]
+    B --> P[CDS translation check, ATP8 proteins]
+    C --> R[figures, report, key_results.json]
+    F --> R
+    G --> R
+    T --> R
+    P --> R
 ```
 
 Each stage writes an inspectable intermediate. Inference stages record a reason when they cannot validly run rather than filling output with placeholders.
@@ -36,3 +40,11 @@ Production runs clear only their known generated products before starting, preve
 14. Markdown and HTML reports with limitation text.
 15. Versioned config, deterministic seed, hashed run manifest/output inventory, and a one-command entry point.
 16. Standard-library regression tests for distances, site classification, identifier preservation, and demo behavior.
+17. Shared-voucher detection and a one-record-per-voucher diversity sensitivity row.
+18. Complete-deletion haplotypes and diversity alongside pairwise deletion.
+19. Between-group dxy and Nei's net divergence (Da).
+20. Minimum spanning haplotype network with equal-length alternative links.
+21. Sliding-window diversity and divergence mapped to archive gene annotations.
+22. Translation of every annotated CDS under NCBI table 2, checked against GenBank `/translation`.
+23. Display-only outgroup rooting that states exactly which rooting was possible.
+24. `results/key_results.json`: every headline number for downstream documents, so nothing is hard-coded.

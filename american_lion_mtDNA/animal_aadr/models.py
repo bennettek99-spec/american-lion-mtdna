@@ -22,6 +22,10 @@ class SequenceRecord:
     longitude: str = ""
     source_url: str = ""
     taxon_group: str = ""
+    pubmed: str = ""
+    tissue_type: str = ""
+    collection_date: str = ""
+    topology: str = ""
 
     def row(self) -> dict[str, Any]:
         """Return a serializable metadata row without the nucleotide sequence."""

@@ -9,7 +9,9 @@ DEFAULT_CONFIG = {
                 "ncbi": {"email": "", "retmax": 1000, "query_suffix": "[Organism] AND (mitochondrion[Title] OR mitochondrial[Title] OR mitochondrion[Filter])"},
                 "analyses": {"bootstrap_replicates": 1000, "random_seed": 20260714, "threads": 1,
                              "min_informative_sites": 4, "min_pairwise_overlap": 1000,
-                             "min_mantel_samples": 5, "confidence_threshold": .60}},
+                             "min_mantel_samples": 5, "confidence_threshold": .60,
+                             "outgroup_groups": ["tiger", "snow_leopard"],
+                             "sliding_window": {"window": 300, "step": 100, "reference_accession": ""}}},
     "comparison_taxa": [
         {"label": "american_lion", "organism": "Panthera leo atrox", "max_records": 100}, {"label": "cave_lion", "organism": "Panthera spelaea", "max_records": 2},
         {"label": "african_lion", "organism": "Panthera leo"}, {"label": "asiatic_lion", "organism": "Panthera leo persica"},

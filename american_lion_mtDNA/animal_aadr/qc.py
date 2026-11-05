@@ -43,6 +43,7 @@ def run_qc(records: list[SequenceRecord]) -> list[Finding]:
         if sequence == reverse_complement(sequence):
             findings.append(Finding(record.accession, "orientation", "warning", "Self reverse-complementary; orientation cannot be inferred"))
         seen[sequence].append(record.accession)
+    findings.extend(shared_voucher_findings(records))
     for accession, count in accession_counts.items():
         if count > 1:
             findings.append(Finding(accession, "accession", "error", f"Accession appears {count} times; identifiers must be unique"))
@@ -51,6 +52,44 @@ def run_qc(records: list[SequenceRecord]) -> list[Finding]:
             for accession in accessions:
                 findings.append(Finding(accession, "duplicate", "warning", f"Exact duplicate of {', '.join(a for a in accessions if a != accession)}"))
     return findings
+
+
+def normalise_voucher(value: str) -> str:
+    """Canonicalise a specimen voucher so 'KU 38992' and 'ku38992' compare equal."""
+    return "".join(character for character in value.upper() if character.isalnum())
+
+
+def voucher_groups(records: list[SequenceRecord]) -> dict[str, list[SequenceRecord]]:
+    """Group records whose archive specimen identifiers normalise to the same voucher."""
+    grouped: defaultdict[str, list[SequenceRecord]] = defaultdict(list)
+    for record in records:
+        key = normalise_voucher(record.specimen_id or "")
+        if key:
+            grouped[key].append(record)
+    return {key: members for key, members in grouped.items() if len(members) > 1}
+
+
+def shared_voucher_findings(records: list[SequenceRecord]) -> list[Finding]:
+    """Warn when two accessions cite one specimen voucher: possibly one animal counted twice."""
+    findings = []
+    for members in voucher_groups(records).values():
+        for record in members:
+            others = ", ".join(other.accession for other in members if other is not record)
+            findings.append(Finding(record.accession, "specimen", "warning",
+                                    f"Shares specimen voucher '{record.specimen_id}' with {others}; "
+                                    "may be the same individual (pseudoreplication risk)"))
+    return findings
+
+
+def one_record_per_voucher(records: list[SequenceRecord]) -> list[SequenceRecord]:
+    """Keep the most complete record per shared voucher, for pseudoreplication sensitivity checks."""
+    dropped = set()
+    for members in voucher_groups(records).values():
+        def completeness(item: SequenceRecord) -> tuple[int, str]:
+            return (sum(base in "ACGT" for base in item.sequence.upper()), item.accession)
+        keep = max(members, key=completeness)
+        dropped.update(member.accession for member in members if member is not keep)
+    return [record for record in records if record.accession not in dropped]
 
 
 def confidence_scores(records: list[SequenceRecord], findings: list[Finding]) -> list[dict]:

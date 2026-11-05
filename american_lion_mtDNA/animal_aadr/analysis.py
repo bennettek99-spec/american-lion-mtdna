@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from itertools import combinations
-import math
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import time
 
-from .io import write_csv, write_fasta
+from .io import write_fasta
 from .models import SequenceRecord
 
 
@@ -86,7 +85,16 @@ def write_alignment_formats(records: list[SequenceRecord], output: Path) -> None
         handle.write(";\nEND;\n")
 
 
-def align_with_mafft(records: list[SequenceRecord], output: Path, executable: str) -> dict:
+def _resolve_executable(executable: str | None) -> str | None:
+    """Accept an already-resolved path, or look a bare name up on PATH."""
+    if not executable:
+        return None
+    if Path(executable).is_file():
+        return executable
+    return shutil.which(executable)
+
+
+def align_with_mafft(records: list[SequenceRecord], output: Path, executable: str | None, threads: int = 1) -> dict:
     """Use MAFFT when installed; otherwise emit a labelled positional-padding fallback.
 
     The fallback is useful for smoke tests and equally sized pre-aligned fragments,
@@ -99,12 +107,8 @@ def align_with_mafft(records: list[SequenceRecord], output: Path, executable: st
     if len(accessions) != len(set(accessions)):
         raise ValueError(f"Input dataset {output.stem} contains duplicate accessions")
     write_fasta(records, input_path)
-    executable_path = Path(executable)
-    if not executable_path.is_absolute():
-        candidate = output.parents[2] / executable_path
-        if candidate.exists():
-            executable_path = candidate
-    resolved = str(executable_path) if executable_path.exists() else shutil.which(executable)
+    resolved = _resolve_executable(executable)
+    executable = executable or "mafft"
     if not resolved:
         write_alignment_formats(records, output)
         diagnostics = validate_alignment(normalise_alignment(records), set(accessions))
@@ -113,10 +117,12 @@ def align_with_mafft(records: list[SequenceRecord], output: Path, executable: st
     output_fasta = output.with_suffix(".fasta")
     if output_fasta.exists():
         output_fasta.unlink()
-    arguments = [resolved, "--out", str(output_fasta), "--auto", str(input_path)]
+    thread_arguments = ["--thread", str(threads)] if threads and threads > 1 else []
+    arguments = [resolved, *thread_arguments, "--out", str(output_fasta), "--auto", str(input_path)]
     started = time.perf_counter()
     if Path(resolved).suffix.lower() in {".bat", ".cmd"}:
-        command_text = f'call "{resolved}" --out "{output_fasta}" --auto "{input_path}"'
+        thread_text = f" --thread {threads}" if thread_arguments else ""
+        command_text = f'call "{resolved}"{thread_text} --out "{output_fasta}" --auto "{input_path}"'
         command = command_text
         completed = subprocess.run(command_text, shell=True, text=True, capture_output=True, check=False)
     else:
@@ -194,31 +200,88 @@ def variant_rows(records: list[SequenceRecord]) -> list[dict]:
     return rows
 
 
-def diversity_rows(records: list[SequenceRecord], focal_group: str = "american_lion", min_overlap: int = 1) -> list[dict]:
-    """Calculate descriptive haplotype and nucleotide diversity for the focal group."""
+def complete_deletion_columns(sequences: list[str]) -> list[int]:
+    """Return alignment columns where every sequence has an unambiguous A/C/G/T call."""
+    if not sequences:
+        return []
+    width = min(len(sequence) for sequence in sequences)
+    return [index for index in range(width) if all(sequence[index] in "ACGT" for sequence in sequences)]
+
+
+def complete_deletion_haplotypes(records: list[SequenceRecord]) -> tuple[dict[str, str], list[int]]:
+    """Map each accession to its sequence over complete-deletion columns.
+
+    Exact-string haplotypes treat a gap or N as a difference, so two identical
+    genomes with different missing-data patterns look distinct. Restricting the
+    comparison to columns that every sequence covers removes that artefact.
+    """
+    columns = complete_deletion_columns([record.sequence for record in records])
+    return {record.accession: "".join(record.sequence[index] for index in columns) for record in records}, columns
+
+
+def _haplotype_diversity(keys: list[str]) -> float:
+    n = len(keys)
+    if n < 2:
+        return 0.0
+    counts = Counter(keys)
+    return n / (n - 1) * (1 - sum((count / n) ** 2 for count in counts.values()))
+
+
+def diversity_rows(records: list[SequenceRecord], focal_group: str = "american_lion", min_overlap: int = 1,
+                   label: str | None = None) -> list[dict]:
+    """Calculate descriptive haplotype and nucleotide diversity for the focal group.
+
+    Two missing-data treatments are reported side by side: pairwise deletion
+    (each pair uses every column both sequences cover) and complete deletion
+    (only columns every focal sequence covers). Their agreement is a direct
+    check that missing data are not driving the result.
+    """
     focal = [record for record in records if record.taxon_group == focal_group]
     sequences = [record.sequence for record in focal]
-    counts = Counter(sequences)
     n = len(sequences)
-    hap_div = 0.0 if n < 2 else n / (n - 1) * (1 - sum((count / n) ** 2 for count in counts.values()))
     metrics = [pairwise_metrics(a, b) for a, b in combinations(sequences, 2)]
     usable = [item for item in metrics if item["comparable_sites"] >= min_overlap]
     overlaps = [item["comparable_sites"] for item in usable]
-    return [{"group": focal_group, "n_sequences": n, "n_haplotypes": len(counts), "haplotype_diversity": round(hap_div, 6),
+    keys, columns = complete_deletion_haplotypes(focal)
+    complete = list(keys.values())
+    segregating = sum(len({sequence[i] for sequence in complete}) > 1 for i in range(len(columns)))
+    differences = [sum(x != y for x, y in zip(a, b)) for a, b in combinations(complete, 2)]
+    mean_k = sum(differences) / len(differences) if differences else None
+    harmonic = sum(1 / i for i in range(1, n)) if n > 1 else 0
+    return [{"group": label or focal_group, "n_sequences": n, "n_haplotypes": len(set(sequences)),
+             "haplotype_diversity": round(_haplotype_diversity(sequences), 6),
              "nucleotide_diversity_p_distance": round(sum(item["p_distance"] for item in usable) / len(usable), 6) if usable else "",
              "usable_pairs": len(usable), "minimum_pairwise_overlap": min(overlaps) if overlaps else "",
              "mean_pairwise_overlap": round(sum(overlaps) / len(overlaps), 1) if overlaps else "",
+             "complete_deletion_sites": len(columns), "segregating_sites_complete_deletion": segregating,
+             "n_haplotypes_complete_deletion": len(set(complete)),
+             "haplotype_diversity_complete_deletion": round(_haplotype_diversity(complete), 6),
+             "mean_pairwise_differences_complete_deletion": round(mean_k, 3) if mean_k is not None else "",
+             "nucleotide_diversity_complete_deletion": round(mean_k / len(columns), 6) if mean_k is not None and columns else "",
+             "watterson_theta_per_site": round(segregating / harmonic / len(columns), 6) if harmonic and columns else "",
              "tajimas_d": "not estimated: fragment lengths/sample size may be unsuitable; use a validated population-genetic method after review"}]
 
 
-def haplotype_rows(records: list[SequenceRecord], focal_group: str = "american_lion") -> list[dict]:
-    """Assign stable local haplotype identifiers and observed frequencies."""
+def haplotype_rows(records: list[SequenceRecord], focal_group: str = "american_lion", method: str = "exact") -> list[dict]:
+    """Assign stable local haplotype identifiers and observed frequencies.
+
+    ``method="exact"`` groups identical aligned strings (gaps and Ns included);
+    ``method="complete_deletion"`` groups sequences identical at every column all focal sequences cover.
+    """
     focal = [record for record in records if record.taxon_group == focal_group]
+    if method == "complete_deletion":
+        keys, columns = complete_deletion_haplotypes(focal)
+    elif method == "exact":
+        keys, columns = {record.accession: record.sequence for record in focal}, None
+    else:
+        raise ValueError(f"Unknown haplotype method {method!r}")
     grouped: defaultdict[str, list[SequenceRecord]] = defaultdict(list)
     for record in focal:
-        grouped[record.sequence].append(record)
-    return [{"haplotype": f"ALH{index:03d}", "frequency": len(group), "accessions": ";".join(x.accession for x in group),
-             "sequence_length": len(sequence)} for index, (sequence, group) in enumerate(sorted(grouped.items()), 1)]
+        grouped[keys[record.accession]].append(record)
+    prefix = "ALH" if method == "exact" else "ALC"
+    return [{"haplotype": f"{prefix}{index:03d}", "frequency": len(group), "accessions": ";".join(x.accession for x in group),
+             "sequence_length": len(sequence) if columns is None else len(columns), "method": method}
+            for index, (sequence, group) in enumerate(sorted(grouped.items()), 1)]
 
 
 def distance_rows(records: list[SequenceRecord], min_overlap: int = 1) -> list[dict]:
@@ -234,12 +297,7 @@ def distance_rows(records: list[SequenceRecord], min_overlap: int = 1) -> list[d
 def run_external(command: list[str], destination: Path, expected_outputs: tuple[str, ...] = ()) -> dict:
     """Run an optional external program and record an auditable skip/failure/success status."""
     executable = command[0]
-    executable_path = Path(executable)
-    if not executable_path.is_absolute():
-        candidate = destination.parents[1] / executable_path
-        if candidate.exists():
-            executable_path = candidate
-    resolved = str(executable_path) if executable_path.exists() else shutil.which(executable)
+    resolved = _resolve_executable(executable)
     if not resolved:
         return {"tool": executable, "status": "skipped", "reason": "not found on PATH", "command": " ".join(command)}
     resolved_command = [resolved, *command[1:]]

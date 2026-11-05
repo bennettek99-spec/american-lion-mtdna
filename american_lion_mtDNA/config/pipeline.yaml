@@ -20,40 +20,76 @@ project:
     min_pairwise_overlap: 1000
     min_mantel_samples: 5
     confidence_threshold: 0.60
+    # Taxon groups used only to root the displayed tree (IQ-TREE -o); inference stays unrooted.
+    outgroup_groups: [tiger, snow_leopard]
+    sliding_window:
+      window: 300
+      step: 100
+      # Defaults to the first circular (complete) American-lion mitogenome when empty.
+      reference_accession: ""
 comparison_taxa:
   - label: american_lion
     organism: Panthera leo atrox
     max_records: 100
+  # Comparison sets are pinned so reruns analyse the same genomes. Cave lions: every published
+  # mitogenome from Salis et al. 2021 (Mol Ecol, PMID 34748674; the same study as the American-lion
+  # mitogenomes) plus Barnett et al. 2016. Living taxa: NCBI RefSeq mitochondrial genomes.
   - label: cave_lion
     organism: Panthera spelaea
-    max_records: 2
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND (complete genome[Title] OR partial genome[Title])"
+    accessions:
+      - OK512982.1
+      - OK512984.1
+      - OK512985.1
+      - OK512986.1
+      - OK512987.1
+      - OK512989.1
+      - OK512990.1
+      - OK512991.1
+      - OK512992.1
+      - OK512993.1
+      - OK512994.1
+      - OK512995.1
+      - OK512996.1
+      - OK512997.1
+      - OK512998.1
+      - OK512999.1
+      - OK513000.1
+      - OK513001.1
+      - OK513002.1
+      - OK513003.1
+      - OK513004.1
+      - OK513005.1
+      - OK513006.1
+      - OK513007.1
+      - OK513008.1
+      - OK513013.1
+      - OK513014.1
+      - OK513017.1
+      - KX258451.1
+      - KX258452.1
   - label: african_lion
     organism: Panthera leo
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_028302.1]
   - label: asiatic_lion
     organism: Panthera leo persica
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_018053.1]
   - label: leopard
     organism: Panthera pardus
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_010641.1]
   - label: jaguar
     organism: Panthera onca
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_022842.1]
   - label: tiger
     organism: Panthera tigris
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_014770.1]
   - label: snow_leopard
     organism: Panthera uncia
-    max_records: 1
-    query_suffix: "[Organism] AND mitochondrion[Filter] AND complete genome[Title]"
+    accessions: [NC_010638.1]
+# Each tool may list several candidates. Entries are tried as absolute paths, then relative
+# to this module, then on PATH; standard names (mafft, iqtree2, iqtree3, iqtree) are tried last,
+# so the bundled Windows paths do not stop Linux/macOS installs from being found.
 external_tools:
-  mafft: tools/mafft-win/mafft.bat
-  iqtree: tools/iqtree-2.4.0-Windows/bin/iqtree2.exe
+  mafft: [tools/mafft-win/mafft.bat, mafft]
+  iqtree: [tools/iqtree-2.4.0-Windows/bin/iqtree2.exe, iqtree2, iqtree3, iqtree]
   beast: beast
   raxml: raxml-ng

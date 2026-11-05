@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "animal-aadr-american-lion-mtdna"
-version = "0.2.0"
+version = "0.3.0"
 description = "Reproducible analysis module for published Panthera atrox mtDNA"
 requires-python = ">=3.10"
-dependencies = ["biopython>=1.83", "pandas>=2.0", "numpy>=1.26", "PyYAML>=6.0"]
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+reports = ["reportlab>=4.0", "python-docx>=1.1", "Pillow>=10.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
